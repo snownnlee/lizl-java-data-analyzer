@@ -6,7 +6,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Java Version](https://img.shields.io/badge/Java-1.8+-green.svg)](https://www.oracle.com/java/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-2.7%20%2F%203.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-2.7%20%2F%203.5%20%2F%204.2-brightgreen.svg)](https://spring.io/projects/spring-boot)
 
 [Gitee](https://gitee.com/snownnlee/lizl-java-data-analyzer)（主仓）· [GitHub](https://github.com/snownnlee/lizl-java-data-analyzer)（镜像）· Maven 坐标 `io.gitee.snownnlee:lizl-java-data-analyzer`
 
@@ -204,10 +204,21 @@ cn:
 
 | 环境 | 纯工具库 / 独立 HTTP 服务 | beans / server 通道 | interceptor（MVC） | WebFlux 捕获 |
 | --- | --- | --- | --- | --- |
-| Spring Boot 2.7.x（`javax.servlet`） | ✅ | ✅ | ✅ | ✅ |
-| Spring Boot 3.x（`jakarta.servlet`） | ✅ | ✅ | ✅ | ✅ |
+| Spring Boot 2.7.x（`javax.servlet`，Spring Framework 5.3） | ✅ | ✅ | ✅ | ✅ |
+| Spring Boot 3.5.x（`jakarta.servlet`，Spring Framework 6.2） | ✅ | ✅ | ✅ | ✅ |
+| Spring Boot 4.2.x（Spring Framework 7.1，宿主需 JDK 17+） | ✅ | ✅ | ✅ | ✅ |
 
 Spring Boot 3 适配用纯 Spring 抽象（`NativeWebRequest` + `PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE` + `SCOPE_REQUEST`），不引入 jakarta 编译期依赖，同一份字节码兼容两套宿主。
+
+每行都有可复跑的验证命令（292 例全量；`boot3` / `boot4` profile 只切换依赖版本，不改产物）：
+
+| 宿主线 | 验证命令 |
+| --- | --- |
+| Spring Boot 2.7.18（默认基线） | `mvn -B clean test` |
+| Spring Boot 3.5.16 | `mvn -B clean test -P boot3` |
+| Spring Boot 4.2.0 | `mvn -B clean test -P boot4`（JDK 17+，profile 内置 JDK 守卫） |
+
+三条线共用同一份产物：本库字节码仍是 Java 8（`release 8`），运行期 JDK 版本由宿主决定，Boot 4 宿主需 JDK 17+。Boot 4 还把 `WebServerApplicationContext` 迁到了 `org.springframework.boot.web.server.context`（本库不使用它，接入方注意事项见「Spring Boot 集成」）。
 
 ---
 
