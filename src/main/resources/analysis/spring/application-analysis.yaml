@@ -17,6 +17,11 @@
 #            import: optional:classpath:application-analysis.yaml
 # 注：本文件随 jar 发布、也可直接被引入（import: optional:classpath:analysis/spring/application-analysis.yaml），
 #     但改配置时仍建议复制一份到项目里维护，避免依赖升级覆盖你的修改。
+# 警告：直接 import 这份（jar 内的）文件时，它的键会覆盖宿主 application.properties 里的同名键
+#   ——config.import 引入的文档优先级高于导入它的文件；键存在但值为空同样算覆盖（如 exclude-paths 留空会把宿主黑名单清成 []）。
+#   其中这些值会直接生效：server.enable / beans.enable / interceptor.enable+active（不配也会被本文件打开）、
+#   mask-sensitive-values: false（全局默认 true，import 后敏感字段不再脱敏）、server.token 与 auth-*（示例口令会顶掉宿主的）。
+#   生产环境请复制到项目里按需精简；仅本地跑通时，确认上述键已按需覆盖即可。
 #
 # 四个开关，各管一段：
 #   server.enable       —— 起不起 HTTP 服务
