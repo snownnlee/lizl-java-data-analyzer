@@ -2,6 +2,7 @@ package cn.lizl.project.tool.analysis.spring.beans;
 
 import cn.lizl.project.tool.analysis.http.AnalysisProvider;
 import cn.lizl.project.tool.analysis.http.BeansHttpServiceHandler;
+import cn.lizl.project.tool.analysis.http.BoundedSimpleAnalysisProvider;
 import cn.lizl.project.tool.analysis.http.HttpServiceHandler;
 import cn.lizl.project.tool.analysis.spring.server.ServerDisabledCondition;
 import cn.lizl.project.tool.analysis.spring.server.ServerEnabledCondition;
@@ -32,6 +33,12 @@ public class BeansAutoConfiguration {
 
     private static final Logger LOG = Logger.getLogger(BeansAutoConfiguration.class.getName());
 
+    /** 手工登记容器的注册名：即 {@code ?container=} 的取值，与 {@code SpringBeans} 并列展示在选择页 */
+    static final String PROVIDED_USER_BEANS_NAME = "ProvidedUserBeans";
+
+    /** 手工登记容器的容量上限：超出后按登记先后淘汰，只摘登记、不删已落盘产物 */
+    static final int PROVIDED_USER_BEANS_CAPACITY = 2000;
+
     /** 是否启用 bean 采集：没启用时连采集处理器都不建（端点处理器是否注册见下一个方法） */
     @Bean
     @Conditional(BeansEnabledCondition.class)
@@ -39,6 +46,24 @@ public class BeansAutoConfiguration {
         // RunningConfigurer 有状态（攒待分析对象、clear 清空），刻意不注册成 Bean：
         // 只由 handler 独占并串行使用，避免被其他方注入后并发操作
         return new SpringBeansAnalysisProvider(properties::newRunningConfigurer, properties);
+    }
+
+    /**
+     * 手工登记入口：应用注入本 Bean 后直接 {@code add(名字, 对象)}，再在
+     * {@code ?container=ProvidedUserBeans} 下查看，无需自己建 provider、也无需实现那套登记表。
+     *
+     * <p>与 {@link #springBeansAnalysisProvider} 是同一个通道下的并列容器，条件一致（{@code beans.enable}）。
+     * 容量固定为 {@value #PROVIDED_USER_BEANS_CAPACITY}，超出后按登记先后淘汰最早的对象（
+     * {@link BoundedSimpleAnalysisProvider} 的语义），因此适合「按请求登记、进程长期不重启」的场景；
+     * 淘汰只摘登记，已落盘的产物留在磁盘上，长期运行应定期清理产物目录。
+     *
+     * <p>同样独占一份 RunningConfigurer：它有状态（攒待分析对象、{@code clear()} 清空），共享会被别的任务抹掉。
+     */
+    @Bean
+    @Conditional(BeansEnabledCondition.class)
+    public BoundedSimpleAnalysisProvider providedUserBeansProvider(BeansProperties properties) {
+        return new BoundedSimpleAnalysisProvider(PROVIDED_USER_BEANS_NAME, PROVIDED_USER_BEANS_CAPACITY,
+                properties.newRunningConfigurer());
     }
 
     /**

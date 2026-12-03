@@ -158,6 +158,7 @@ server.stop();                              // 用完关服务，顺带收尾 ha
 - **HTTP 服务**（`server.enable`）：起一个只读查看页，浏览器里点 Bean 名看对象现状。
 - **Bean 采集**（`beans.enable`）：启动时登记单例，访问 `/bean/{name}` 时才分析（默认懒分析，不访问不落盘）。
   - 默认容器 `SpringBeans`：自动收集应用里所有 Bean。
+  - 手工登记容器 `ProvidedUserBeans`：注入 `BoundedSimpleAnalysisProvider` 后直接 `add(名字, 对象)`，容量固定 2000，超出按登记先后淘汰（只摘登记，已落盘产物不删）。
   - 自定义容器：实现 `AnalysisProvider` 并注册成 Bean 即可，容器名取 `getName()`，访问时用 `?container=` 指定。
 - **请求拦截**（`interceptor.enable` + `interceptor.active`）：按路径捕获 handler 入参并落盘，可回看线上偶发请求。
 
@@ -191,6 +192,7 @@ cn:
 
 - **鉴权**：配了 `server.token` 时首次访问要带 `?token=xxx`（页面内链接与请求会自动续带），也可改用请求头 `X-Analysis-Token`；配了 `server.auth-user` / `server.auth-password` 时走 HTTP Basic。
 - **多容器**（一个容器 = 一组可查看对象的集合，与 Spring 容器无关）：默认容器名 `SpringBeans`，自定义容器取其 `getName()`；例如 `…/beans?container=SpringBeans`、`…/bean/orderController?container=SpringBeans`；`POST /beans` 不带 `container` 时返回容器名列表。
+- **手工登记**（需 `beans.enable=true`）：注入 `BoundedSimpleAnalysisProvider`（容器名 `ProvidedUserBeans`，容量 2000）后 `add("order", order)`，随后用 `…/bean/order?container=ProvidedUserBeans` 查看；适合「按请求登记、进程长期不重启」的场景，长期运行记得清理产物目录（淘汰不删文件）。
 - **路径规则**：`interceptor.include-paths` / `exclude-paths` 用 Ant 风格，按应用内路径匹配（不含 contextPath）。
 - **异步分析**：`interceptor.async-analysis` 默认 `false`（请求线程同步分析）；开启后转独立守护线程执行，队列满时回落为请求线程同步执行（不丢产物）。
 - **队列容量**：`interceptor.analysis-queue-capacity` 默认 64（MVC）、`interceptor.reactive-analysis-queue-capacity` 默认 256（WebFlux）；小于 1 回落默认并告警，启动期固定。
@@ -230,7 +232,7 @@ Spring Boot 3 适配用纯 Spring 抽象（`NativeWebRequest` + `PATH_WITHIN_HAN
 | --- | --- |
 | **安全** | 默认只读、默认脱敏、非回环强鉴权、Host 白名单、常量时间比较 |
 | **轻量** | 纯库零运行时依赖；HTTP 服务用 JDK 原生 `HttpServer`；引擎随包分发不引 CDN |
-| **方便** | 流式 API 三行出图；`SimpleAnalysisProvider` 一键登记；Spring 下打开 `enable` 即自动装配 |
+| **方便** | 流式 API 三行出图；`SimpleAnalysisProvider` 一键登记；Spring 下打开 `enable` 即自动装配（含开箱即用的 `ProvidedUserBeans` 手工登记容器） |
 | **极简** | 新能力默认关闭；能硬编码就不开配置项，确需线上可调才开；能本地脚本就不上平台 |
 
 ---
