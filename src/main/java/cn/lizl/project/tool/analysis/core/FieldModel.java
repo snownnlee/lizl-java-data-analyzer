@@ -545,21 +545,36 @@ class FieldModel extends RunningConfigCapable {
      * 该类（含父类）是否声明了敏感字段名。{@code toString()} 输出的是整对象字符串，按字段名的
      * 脱敏覆盖不到它，因此含敏感字段的对象不生成 toString 字段。
      *
+     * <p>判定只依赖 {@code Class} 与硬编码名单，不依赖任何运行期配置，因此可以跨任务缓存：
+     * 同一个类在对象图里出现 N 次只扫一遍。用 {@link ClassValue} 而不是静态 Map，是为了不在热部署、
+     * 多 ClassLoader（Web 容器 / devtools）场景下钉住 ClassLoader。
+     *
      * <p>反射失败（安全管理器、链接错误）按「含敏感」处理：不能证明安全就不落明文。
      */
-    static boolean hasSensitiveField(Class<?> clazz) {
-        try {
-            for (Class<?> current = clazz; current != null && current != Object.class; current = current.getSuperclass()) {
-                for (Field field : current.getDeclaredFields()) {
-                    if (CommonUtil.isSensitiveName(field.getName())) {
-                        return true;
+    private static final ClassValue<Boolean> HAS_SENSITIVE_FIELD = new ClassValue<Boolean>() {
+
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                // 只在本方法内沿父类链扫一遍，不回调 hasSensitiveField，避免嵌套计算
+                for (Class<?> current = type; current != null && current != Object.class;
+                     current = current.getSuperclass()) {
+                    for (Field field : current.getDeclaredFields()) {
+                        if (CommonUtil.isSensitiveName(field.getName())) {
+                            return Boolean.TRUE;
+                        }
                     }
                 }
+                return Boolean.FALSE;
+            } catch (Throwable throwable) {
+                return Boolean.TRUE;
             }
-            return false;
-        } catch (Throwable throwable) {
-            return true;
         }
+    };
+
+    static boolean hasSensitiveField(Class<?> clazz) {
+        // 缓存的是首次结论：反射被拒后不会哪天又翻回「安全」，方向只会更保守
+        return clazz == null || HAS_SENSITIVE_FIELD.get(clazz);
     }
 
     static class SelfFieldModel<T> extends FieldModel {
