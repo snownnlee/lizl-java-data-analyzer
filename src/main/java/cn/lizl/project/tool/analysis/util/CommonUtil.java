@@ -309,7 +309,10 @@ public class CommonUtil {
             String result = object.toString();
             return result.length() > lengthLimit ? result.substring(0, lengthLimit) + "..." : result;
         } catch (Throwable throwable) {
-            return "(T_T)!Call toString() cause ---> " + throwable.getMessage();
+            String message = throwable.getMessage();
+            // getMessage() 可能为 null（如 NullPointerException），退回异常全名保证产物里始终有可读线索
+            return "错误：调用 toString() 时发生异常 ---> "
+                    + (message == null ? throwable.getClass().getName() : message);
         }
     }
 
