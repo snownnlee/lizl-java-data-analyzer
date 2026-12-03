@@ -135,7 +135,7 @@
                 <version>3.13.0</version>
                 <configuration>
                     <!-- 不在这里写 source/target/release：显式配置优先级高于 property，
-                         会把下面 profile 里的 release 撞掉（两者不能同时生效） -->
+                         会把下面 profile 里的 maven.compiler.release 撞掉（两者不能同时生效） -->
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
@@ -236,7 +236,7 @@
             </properties>
         </profile>
         <!-- 兼容性验证专用：切到 Spring Boot 3.x / 4.x 的依赖跑同一套用例，产物仍按默认 2.7.18 编译；
-             发布链（tools/release.ps1 固定 JDK 8 + -P release）不会激活这两个 profile。
+             发布链（tools/release.ps1 固定 JDK 8 + -P deploy-central）不会激活这两个 profile。
              JDK 守卫让「在 JDK 8 上误激活」直接给出可读报错，而不是「错误的类文件 61.0」。 -->
         <profile>
             <id>boot3</id>
@@ -302,7 +302,7 @@
             </build>
         </profile>
         <profile>
-            <id>release</id>
+            <id>deploy-central</id>
             <build>
                 <plugins>
                     <plugin>

@@ -12,7 +12,7 @@
         （从标签解析版本，而非工作区——因此支持发布任意历史版本）
       - 标签：由用户在本机手工创建（轻量标签 vX.Y.Z，非 annotated）。
         脚本只读取、校验并在确认后推送；远端已存在且指向一致时跳过推送
-      - 构建：git worktree 独立检出标签提交后 mvn clean verify -P release，
+      - 构建：git worktree 独立检出标签提交后 mvn clean verify -P deploy-central，
         主工作区不受影响（不含签名，jar 不发 Maven Central）
       - 附件：主 jar，标准命名 lizl-java-data-analyzer-X.Y.Z.jar（无 v 前缀），双平台均上传
       - GitHub / Gitee Release：name 为 vX.Y.Z，body 为标签指向提交的完整提交信息
@@ -36,7 +36,6 @@ $OutputEncoding = [Text.Encoding]::UTF8
 
 $RepoRoot   = Split-Path -Parent $PSScriptRoot
 $ConfigPath = Join-Path $RepoRoot 'release.local.json'
-$PomPath    = Join-Path $RepoRoot 'pom.xml'
 $PublishDir = Join-Path $RepoRoot 'publish'
 
 # 若从 Git Bash 环境链路启动，MSYS 会把 "C:\..." 参数改写成 POSIX 路径，致 curl -F 找不到文件；
@@ -60,7 +59,7 @@ $MavenCandidates = @(
     'mvn'
 )
 
-$TotalSteps = 26
+$TotalSteps = 25
 $script:StepIndex     = 0
 $script:CurrentStep   = ''
 $script:Completed     = New-Object System.Collections.ArrayList
@@ -180,9 +179,10 @@ function Invoke-Native {
 
 function Invoke-GitGitHub {
     param([string[]]$ArgumentList, [string]$Label)
-    # 本机 schannel 吊销检查失效（CRYPT_E_NO_REVOCATION_CHECK），仅对本次命令关闭证书校验，
-    # 不写入任何 git config。
-    return Invoke-Native 'git' (@('-c', 'http.sslVerify=false') + $ArgumentList) $Label
+    # 本机 schannel 吊销检查失效（CRYPT_E_NO_REVOCATION_CHECK）：只关吊销检查，保留证书链校验。
+    # 不用 http.sslVerify=false —— 那会连证书链一起关掉，push 时可被中间人替换内容。
+    # 仅对本次命令生效，不写入任何 git config。
+    return Invoke-Native 'git' (@('-c', 'http.schannelCheckRevoke=false') + $ArgumentList) $Label
 }
 
 # ---------------------------------------------------------------- HTTP
@@ -195,16 +195,18 @@ function Invoke-Http {
         [int]$MaxTime = 120
     )
 
-    $args = @('-sS', '--ssl-no-revoke', '--max-time', [string]$MaxTime,
+    # 变量名不用 $args：那是 PowerShell 的自动变量，遮蔽后会丢掉未绑定实参
+    $curlArgs = @('-sS', '--ssl-no-revoke', '--max-time', [string]$MaxTime,
               '-w', '\n%{http_code}') + $ExtraArgs + @($Url)
 
-    $raw = Invoke-Native 'curl.exe' $args $Label
+    $raw = Invoke-Native 'curl.exe' $curlArgs $Label
     $lines = $raw -split "`r?`n"
 
     $codeText = $lines[$lines.Length - 1].Trim()
     $status = 0
     if (-not [int]::TryParse($codeText, [ref]$status)) {
-        $script:LastCommand = 'curl.exe ... ' + $Url
+        # URL 里可能带 access_token，写进 LastCommand 前必须脱敏（失败报告会原样打印）
+        $script:LastCommand = Protect-Text ('curl.exe ... ' + $Url)
         $script:LastOutput  = $raw
         $script:LastExit    = -1
         throw ('{0} 返回内容无法解析出 HTTP 状态码' -f $Label)
@@ -283,15 +285,6 @@ function Get-RemoteSlug {
         throw ('无法从远端地址解析出 owner/repo：{0}' -f $url)
     }
     return [pscustomobject]@{ Owner = $m.Groups['owner'].Value; Repo = $m.Groups['repo'].Value; Url = $url }
-}
-
-function Get-PomVersion {
-    <# 取项目自身 version：project 根下的 <version>（排除 dependency 内的节点）。 #>
-    $node = Select-Xml -Path $PomPath -XPath '/*[local-name()="project"]/*[local-name()="version"]' | Select-Object -First 1
-    if (-not $node) {
-        throw ('pom.xml 中找不到项目 <version> 节点')
-    }
-    return $node.Node.InnerText.Trim()
 }
 
 function Find-Tool {
@@ -494,7 +487,9 @@ try {
     Step '解析本地版本标签与发布版本'
     # 版本从"标签 -> 提交 -> 该提交的 pom"解析，而非工作区：支持发布任意历史版本
     $tagList = Invoke-Native 'git' @('tag', '-l', 'v*') '列出本地版本标签'
-    $candidates = @($tagList -split "`r?`n" | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Sort-Object)
+    $candidates = @($tagList -split "`r?`n" |
+        Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } |
+        Sort-Object -Property @{ Expression = { [version]($_ -replace '^v', '') } })
     Assert-True ($candidates.Count -ge 1) '本地不存在任何 vX.Y.Z 版本标签，请先手工创建（git tag vX.Y.Z [<提交>]）'
     $tag = if ($candidates.Count -eq 1) { $candidates[0] } else { $candidates[$candidates.Count - 1] }
     if ($candidates.Count -gt 1) {
@@ -580,11 +575,13 @@ try {
     $null = Invoke-Native 'git' @('worktree', 'add', '--detach', $worktreeDir, $targetSha) '检出发布提交'
     Complete-Step $worktreeDir
 
-    Step 'mvn clean verify（release profile，含测试，不含签名）'
+    Step 'mvn clean verify（deploy-central profile，含测试，不含签名）'
     $env:JAVA_HOME = $javaHome
     try {
-        $buildOut = Invoke-Native $mvn @('-B', 'clean', 'verify', '-P', 'release', '-f', (Join-Path $worktreeDir 'pom.xml')) '构建与测试'
-        $testMatch = [regex]::Match($buildOut, 'Tests run: (\d+), Failures: (\d+), Errors: (\d+)')
+        $buildOut = Invoke-Native $mvn @('-B', 'clean', 'verify', '-P', 'deploy-central', '-f', (Join-Path $worktreeDir 'pom.xml')) '构建与测试'
+        # surefire 每类各打一行，总计在最后：取最后一个匹配，否则汇总会显示成某个类的用例数
+        $testMatches = [regex]::Matches($buildOut, 'Tests run: (\d+), Failures: (\d+), Errors: (\d+)(?:, Skipped: (\d+))?')
+        $testSummary = if ($testMatches.Count -gt 0) { $testMatches[$testMatches.Count - 1].Value } else { 'N/A' }
 
         Step '校验产物并复制版本化附件'
         $mainJar = Join-Path $worktreeDir ('target\lizl-java-data-analyzer-' + $version + '.jar')
@@ -594,14 +591,60 @@ try {
 
         $assetName = 'lizl-java-data-analyzer-' + $version + '.jar'
         $assetPath = Join-Path $PublishDir $assetName
-        if (-not (Test-Path -LiteralPath $PublishDir)) { $null = New-Item -ItemType Directory -Path $PublishDir | Out-Null }
-        Copy-Item -LiteralPath $mainJar -Destination $assetPath -Force
+        # New-Item 不支持 -LiteralPath（含 [ ] 的路径会被当通配符），用 .NET API 建目录；
+        # 用 -PathType Container 判定，避免“同名文件已存在”时静默跳过、后面 Copy-Item 报错含义不清
+        if (-not (Test-Path -LiteralPath $PublishDir -PathType Container)) {
+            try {
+                $null = [IO.Directory]::CreateDirectory($PublishDir)
+            }
+            catch {
+                throw ('无法创建发布目录 {0}：{1}' -f $PublishDir, $_.Exception.GetBaseException().Message)
+            }
+        }
+        # 复制失败时现场必须指向复制本身，否则失败报告会沿用 mvn 成功的退出码 0
+        try {
+            Copy-Item -LiteralPath $mainJar -Destination $assetPath -Force
+        }
+        catch {
+            $script:LastCommand = ('Copy-Item "{0}" -> "{1}"' -f $mainJar, $assetPath)
+            $script:LastOutput  = $_.Exception.Message
+            $script:LastExit    = -1
+            throw
+        }
     }
     finally {
-        # 无论构建成功与否都清理 worktree（产物已复制或失败需重跑）
-        $null = Invoke-Native 'git' @('worktree', 'remove', '--force', $worktreeDir) '清理 worktree'
+        # 清理会重写 $script:Last*；构建失败时这些现场必须还原，否则失败报告只剩清理命令（退出码还是 0）
+        $savedCommand = $script:LastCommand
+        $savedOutput  = $script:LastOutput
+        $savedExit    = $script:LastExit
+        try {
+            # 清理失败只提示，不能覆盖真正的构建/测试错误
+            try {
+                $null = Invoke-Native 'git' @('worktree', 'remove', '--force', $worktreeDir) '清理 worktree'
+            }
+            catch {
+                Write-Host ('       警告：worktree 清理失败（{0}）' -f $_.Exception.Message) -ForegroundColor Yellow
+                $previous = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                try {
+                    $null = & git worktree prune 2>&1
+                    Remove-Item -LiteralPath $worktreeDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+                finally {
+                    $ErrorActionPreference = $previous
+                }
+                if (Test-Path -LiteralPath $worktreeDir) {
+                    Write-Host ('       残留：{0}，可手工 git worktree remove --force 后 git worktree prune' -f $worktreeDir) -ForegroundColor Yellow
+                }
+            }
+        }
+        finally {
+            $script:LastCommand = $savedCommand
+            $script:LastOutput  = $savedOutput
+            $script:LastExit    = $savedExit
+        }
     }
-    Complete-Step ('{0} · {1:N0} 字节 · Tests: {2}' -f $assetName, $jarInfo.Length, $(if ($testMatch.Success) { $testMatch.Value } else { 'N/A' }))
+    Complete-Step ('{0} · {1:N0} 字节 · Tests: {2}' -f $assetName, $jarInfo.Length, $testSummary)
 
     if ($DryRun) {
         $remain = $TotalSteps - $script:StepIndex
@@ -649,10 +692,13 @@ try {
 
     Step ('推送 {0} 到 GitHub' -f $Branch)
     $null = Invoke-GitGitHub @('push', $GitHubRemote, ('refs/heads/' + $Branch + ':refs/heads/' + $Branch)) '推送 main 到 GitHub'
+    # main 已前移属于不可逆远端变更，必须进失败报告，否则后续步骤失败时看不到
+    $null = $script:RemoteChanges.Add(('GitHub {0} 已推进到 {1}（未记录旧提交，回滚需手工确认）' -f $Branch, $targetShort))
     Complete-Step ''
 
     Step ('推送 {0} 到 Gitee' -f $Branch)
     $null = Invoke-Native 'git' @('push', $GiteeRemote, ('refs/heads/' + $Branch + ':refs/heads/' + $Branch)) '推送 main 到 Gitee'
+    $null = $script:RemoteChanges.Add(('Gitee {0} 已推进到 {1}（未记录旧提交，回滚需手工确认）' -f $Branch, $targetShort))
     Complete-Step ''
 
     Step '推送标签到 GitHub'
@@ -662,7 +708,7 @@ try {
     else {
         $null = Invoke-GitGitHub @('push', $GitHubRemote, ('refs/tags/' + $tag)) '推送标签到 GitHub'
         $null = $script:RemoteChanges.Add(('GitHub 远端标签 {0} 已创建' -f $tag))
-        $null = $script:RollbackHints.Add(('git -c http.sslVerify=false push {0} :refs/tags/{1}' -f $GitHubRemote, $tag))
+        $null = $script:RollbackHints.Add(('git -c http.schannelCheckRevoke=false push {0} :refs/tags/{1}' -f $GitHubRemote, $tag))
         Complete-Step ''
     }
 
@@ -689,7 +735,6 @@ try {
     $existingGithubObj = ConvertFrom-JsonOrNull $existingBody
     if (Get-JsonValue $existingGithubObj 'id') {
         $createBody = $existingBody
-        Complete-Step ('复用已有 id=' + (Get-JsonValue $existingGithubObj 'id'))
     }
     else {
         $payload = [ordered]@{
@@ -701,20 +746,25 @@ try {
         } | ConvertTo-Json -Compress
 
         $tempJson = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('release-' + $tag + '.json'))
-        [IO.File]::WriteAllText($tempJson, $payload, (New-Object Text.UTF8Encoding($false)))
+        # 临时文件里是提交信息（明文），请求失败也必须删掉
+        try {
+            [IO.File]::WriteAllText($tempJson, $payload, (New-Object Text.UTF8Encoding($false)))
 
-        $createBody = Invoke-Http `
-            -Url ('https://api.github.com/repos/{0}/{1}/releases' -f $githubSlug.Owner, $githubSlug.Repo) `
-            -ExtraArgs @(
-                '-X', 'POST',
-                '-H', ('Authorization: Bearer ' + $config.githubToken),
-                '-H', 'Accept: application/vnd.github+json',
-                '-H', 'X-GitHub-Api-Version: 2022-11-28',
-                '-H', 'Content-Type: application/json; charset=utf-8',
-                '--data-binary', ('@' + $tempJson)
-            ) `
-            -Label '创建 GitHub Release'
-        Remove-Item -LiteralPath $tempJson -Force -ErrorAction SilentlyContinue
+            $createBody = Invoke-Http `
+                -Url ('https://api.github.com/repos/{0}/{1}/releases' -f $githubSlug.Owner, $githubSlug.Repo) `
+                -ExtraArgs @(
+                    '-X', 'POST',
+                    '-H', ('Authorization: Bearer ' + $config.githubToken),
+                    '-H', 'Accept: application/vnd.github+json',
+                    '-H', 'X-GitHub-Api-Version: 2022-11-28',
+                    '-H', 'Content-Type: application/json; charset=utf-8',
+                    '--data-binary', ('@' + $tempJson)
+                ) `
+                -Label '创建 GitHub Release'
+        }
+        finally {
+            Remove-Item -LiteralPath $tempJson -Force -ErrorAction SilentlyContinue
+        }
         $createdNow = $true
     }
 
@@ -764,25 +814,28 @@ try {
     $existingGiteeObj = ConvertFrom-JsonOrNull $existingGitee
     if ((Get-JsonValue $existingGiteeObj 'tag_name') -eq $tag) {
         $giteeBody = $existingGitee
-        Complete-Step ('复用已有 id=' + (Get-JsonValue $existingGiteeObj 'id'))
     }
     else {
         # 提交信息可能多行，经临时文件传给 --data-urlencode，避免命令行转义问题
         $tempBody = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('release-' + $tag + '-body.txt'))
-        [IO.File]::WriteAllText($tempBody, $commitBody, (New-Object Text.UTF8Encoding($false)))
+        try {
+            [IO.File]::WriteAllText($tempBody, $commitBody, (New-Object Text.UTF8Encoding($false)))
 
-        $giteeBody = Invoke-Http `
-            -Url ('https://gitee.com/api/v5/repos/{0}/{1}/releases' -f $giteeSlug.Owner, $giteeSlug.Repo) `
-            -ExtraArgs @(
-                '-X', 'POST',
-                '--data-urlencode', ('access_token=' + $config.giteeToken),
-                '--data-urlencode', ('tag_name=' + $tag),
-                '--data-urlencode', ('name=' + $tag),
-                '--data-urlencode', ('body@' + $tempBody),
-                '--data-urlencode', ('target_commitish=' + $Branch)
-            ) `
-            -Label '创建 Gitee Release'
-        Remove-Item -LiteralPath $tempBody -Force -ErrorAction SilentlyContinue
+            $giteeBody = Invoke-Http `
+                -Url ('https://gitee.com/api/v5/repos/{0}/{1}/releases' -f $giteeSlug.Owner, $giteeSlug.Repo) `
+                -ExtraArgs @(
+                    '-X', 'POST',
+                    '--data-urlencode', ('access_token=' + $config.giteeToken),
+                    '--data-urlencode', ('tag_name=' + $tag),
+                    '--data-urlencode', ('name=' + $tag),
+                    '--data-urlencode', ('body@' + $tempBody),
+                    '--data-urlencode', ('target_commitish=' + $Branch)
+                ) `
+                -Label '创建 Gitee Release'
+        }
+        finally {
+            Remove-Item -LiteralPath $tempBody -Force -ErrorAction SilentlyContinue
+        }
         $giteeCreatedNow = $true
     }
 
