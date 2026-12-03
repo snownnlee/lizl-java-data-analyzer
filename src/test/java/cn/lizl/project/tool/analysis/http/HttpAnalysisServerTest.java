@@ -189,6 +189,76 @@ class HttpAnalysisServerTest {
     }
 
     @Test
+    @DisplayName("path-prefix 边界：只有 prefix 本身与 /prefix/ 之下的路径才处理，其余一律 404")
+    void shouldEnforcePathPrefixBoundary() throws IOException {
+        server.start();
+        String shorter = PREFIX.substring(0, PREFIX.length() - 1);
+
+        assertEquals(200, get(PREFIX, null).status, "prefix 本身应返回索引页");
+        assertEquals(200, get(PREFIX + "/", null).status, "prefix 带斜杠应返回索引页");
+        // 裁剪出来的真子串不能退化成「根路径」拿到 200
+        assertEquals(404, get(shorter, null).status, "比 prefix 短的路径应 404：" + shorter);
+        // prefix 后紧跟非 / 字符时没有分隔符边界，路由层直接拒绝，不依赖处理器 supports 兜底
+        assertEquals(404, get(PREFIX + "X", null).status, "prefix 后缺分隔符的路径应 404");
+    }
+
+    @Test
+    @DisplayName("path-prefix 置空时不剥前缀：/ 是索引页、/beans 直连，旧前缀变成普通路径 404")
+    void shouldServeWithoutPrefixWhenPathPrefixIsEmpty() throws IOException {
+        server.setPathPrefix("").start();
+
+        assertEquals(200, get("/", null).status, "空前缀下根路径应返回索引页");
+        assertEquals(200, get("/beans", null).status, "空前缀下 /beans 应直连 beans 页面");
+        // 空前缀不剥任何字符：以前能用的 /<旧 prefix>/beans 现在只是未注册路径
+        assertEquals(404, get(PREFIX + "/beans", null).status, "旧 prefix 不会再被剥掉");
+    }
+
+    @Test
+    @DisplayName("prefix 后缺分隔符的路径在路由层就 404，连宽松 supports 的处理器也拿不到")
+    void shouldRejectPathWithoutSeparatorBeforeResolvingHandlers() throws IOException {
+        server.register(new HttpServiceHandler() {
+                    @Override
+                    public String getEntryPath() {
+                        return "/permissive";
+                    }
+
+                    @Override
+                    public java.util.Collection<String> getPathPrefixes() {
+                        return java.util.Collections.singletonList("/permissive");
+                    }
+
+                    @Override
+                    public boolean supports(com.sun.net.httpserver.HttpExchange exchange) {
+                        // 宽松路由：任何请求都认领，用来验证边界是服务器把的关，不靠处理器自觉
+                        return true;
+                    }
+
+                    @Override
+                    public boolean isAvailable() {
+                        return true;
+                    }
+
+                    @Override
+                    public String unavailableMessage() {
+                        return "permissive 通道未启用";
+                    }
+
+                    @Override
+                    public void handle(com.sun.net.httpserver.HttpExchange exchange, String relativePath)
+                            throws IOException {
+                        HttpResponses.text(exchange, 200, "permissive:" + relativePath);
+                    }
+                });
+        server.start();
+
+        // 旧实现会把 relativePath="X" 交给这个处理器（它恒认领）并返回 200
+        assertEquals(404, get(PREFIX + "X", null).status,
+                "prefix 后缺分隔符的路径不能让处理器认领");
+        // 前置确认：该处理器本身是生效的，上面的 404 不是因为处理器没挂上
+        assertEquals("permissive:/permissive", get(PREFIX + "/permissive", null).body);
+    }
+
+    @Test
     @DisplayName("自定义处理器：路由、索引卡片、不可用提示与路径边界都由注册表驱动")
     void shouldDispatchToRegisteredHandler() throws IOException {
         server.register(new HttpServiceHandler() {

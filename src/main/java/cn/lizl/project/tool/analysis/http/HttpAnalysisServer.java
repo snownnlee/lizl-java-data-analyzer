@@ -452,9 +452,19 @@ public final class HttpAnalysisServer {
             }
 
             String rawPath = exchange.getRequestURI().getRawPath();
-            String relativePath = pathPrefix.isEmpty()
-                    ? rawPath
-                    : (rawPath.length() > pathPrefix.length() ? rawPath.substring(pathPrefix.length()) : "");
+            String relativePath;
+            if (pathPrefix.isEmpty()) {
+                relativePath = rawPath;
+            } else if (rawPath.equals(pathPrefix)) {
+                relativePath = "";
+            } else if (rawPath.startsWith(pathPrefix) && rawPath.charAt(pathPrefix.length()) == '/') {
+                // normalizePrefix 保证 prefix 不以 / 结尾，charAt(length) 只可能命中分隔符或别的字符
+                relativePath = rawPath.substring(pathPrefix.length());
+            } else {
+                // JDK HttpServer 的 context 是纯前缀匹配，/prefixX 这类路径也会进到这里：不落进后续路由，一律 404
+                HttpResponses.text(exchange, 404, "not found");
+                return;
+            }
 
             if (relativePath.isEmpty() || "/".equals(relativePath)) {
                 handleIndex(exchange);
