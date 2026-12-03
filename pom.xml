@@ -49,8 +49,6 @@
 
     <properties>
         <java.version>1.8</java.version>
-        <maven.compiler.source>${java.version}</maven.compiler.source>
-        <maven.compiler.target>${java.version}</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring.boot.version>2.7.18</spring.boot.version>
         <lombok.version>1.18.30</lombok.version>
@@ -133,8 +131,8 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.13.0</version>
                 <configuration>
-                    <source>${java.version}</source>
-                    <target>${java.version}</target>
+                    <!-- 不在这里写 source/target/release：显式配置优先级高于 property，
+                         会把下面 profile 里的 release 撞掉（两者不能同时生效） -->
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
@@ -210,6 +208,30 @@
     </build>
 
     <profiles>
+        <!-- 编译目标按 JDK 区间二选一：release 与 source/target 不能出现在同一份生效配置里
+             （javac 直接报「选项 source 不能与 release 一起使用」），而 tools/release.ps1
+             强制用 JDK 8 发版，JDK 8 的 javac 又不认识这个参数。
+             JDK 9+ 用 release=8，顺带校验 Java 8 的 API 边界（误用 List.of 之类会直接编译失败）；
+             JDK 8 只能退回 source/target，语法级别与字节码版本与之前一致。 -->
+        <profile>
+            <id>build-jdk8</id>
+            <activation>
+                <jdk>[1.8,9)</jdk>
+            </activation>
+            <properties>
+                <maven.compiler.source>1.8</maven.compiler.source>
+                <maven.compiler.target>1.8</maven.compiler.target>
+            </properties>
+        </profile>
+        <profile>
+            <id>build-jdk9plus</id>
+            <activation>
+                <jdk>[9,)</jdk>
+            </activation>
+            <properties>
+                <maven.compiler.release>8</maven.compiler.release>
+            </properties>
+        </profile>
         <profile>
             <id>release</id>
             <build>
