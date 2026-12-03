@@ -57,7 +57,8 @@ class ProvidedUserBeansProviderTest {
         AnnotationConfigApplicationContext context = newBeansContext(true);
         try {
             BoundedSimpleAnalysisProvider provider = context.getBean(BoundedSimpleAnalysisProvider.class);
-            int capacity = BeansAutoConfiguration.PROVIDED_USER_BEANS_CAPACITY;
+            // 容量常量是 private，这里用字面量：同时把 README 里写明的 2000 锁住，改常量而忘改文档会变红
+            int capacity = 2000;
             for (int i = 0; i <= capacity; i++) {
                 provider.add("n" + i, new Object());
             }
