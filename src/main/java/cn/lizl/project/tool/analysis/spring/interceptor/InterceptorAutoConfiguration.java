@@ -21,9 +21,11 @@ import java.util.logging.Logger;
  * <p>开关键 {@code cn.lizl.java-data-analyzer.interceptor.enable}，默认关闭。
  * 装好之后是否真的捕获由运行期开关 {@code interceptor.active} 决定。
  */
+// 不用 @AutoConfiguration（Boot 2.7 才有）：本库仍支持 Boot 2.6 宿主，该注解不可解析会让整库装配静默失效。
+// 它带来的等价语义用 proxyBeanMethods=false 补齐；排序能力由 spring.factories / imports 名单决定，不依赖该注解。
 @SuppressWarnings("ClassEscapesDefinedScope")
 @EnableConfigurationProperties(InterceptorProperties.class)
-@Configuration
+@Configuration(proxyBeanMethods = false)
 public class InterceptorAutoConfiguration {
 
     private static final Logger LOG = Logger.getLogger(InterceptorAutoConfiguration.class.getName());
@@ -83,7 +85,7 @@ public class InterceptorAutoConfiguration {
      */
     @ConditionalOnClass(name = "org.springframework.web.servlet.DispatcherServlet")
     @Conditional(InterceptorEnabledCondition.class)
-    @Configuration
+    @Configuration(proxyBeanMethods = false)
     static class InterceptorWebConfiguration {
 
         @Bean
@@ -98,7 +100,7 @@ public class InterceptorAutoConfiguration {
      */
     @ConditionalOnClass(name = "org.springframework.web.reactive.DispatcherHandler")
     @Conditional(InterceptorEnabledCondition.class)
-    @Configuration
+    @Configuration(proxyBeanMethods = false)
     static class InterceptorWebFluxConfiguration {
 
         @Bean

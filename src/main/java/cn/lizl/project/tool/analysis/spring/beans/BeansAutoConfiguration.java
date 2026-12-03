@@ -31,8 +31,10 @@ import java.util.logging.Logger;
  * <p>本类同时向容器提供一个 {@link HttpServiceHandler}，由 {@code ServerAutoConfiguration} 统一收集挂载——
  * 服务器那边不认识"beans"这个概念。
  */
+// 不用 @AutoConfiguration（Boot 2.7 才有）：本库仍支持 Boot 2.6 宿主，该注解不可解析会让整库装配静默失效。
+// 它带来的等价语义用 proxyBeanMethods=false 补齐；排序能力由 spring.factories / imports 名单决定，不依赖该注解。
 @EnableConfigurationProperties(BeansProperties.class)
-@Configuration
+@Configuration(proxyBeanMethods = false)
 public class BeansAutoConfiguration {
 
     private static final Logger LOG = Logger.getLogger(BeansAutoConfiguration.class.getName());

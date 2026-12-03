@@ -22,9 +22,11 @@ import java.util.logging.Logger;
  * <p>开关键 {@code cn.lizl.java-data-analyzer.server.enable}，默认关闭。
  * <b>一旦开启，服务必须真的起来</b>：端口被占用、地址非法等启动失败会直接让宿主应用启动失败。
  */
+// 不用 @AutoConfiguration（Boot 2.7 才有）：本库仍支持 Boot 2.6 宿主，该注解不可解析会让整库装配静默失效。
+// 它带来的等价语义用 proxyBeanMethods=false 补齐；排序能力由 spring.factories / imports 名单决定，不依赖该注解。
 @EnableConfigurationProperties(ServerProperties.class)
 @Conditional(ServerEnabledCondition.class)
-@Configuration
+@Configuration(proxyBeanMethods = false)
 public class ServerAutoConfiguration {
 
     private static final Logger LOG = Logger.getLogger(ServerAutoConfiguration.class.getName());
