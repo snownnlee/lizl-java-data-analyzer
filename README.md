@@ -209,8 +209,6 @@ cn:
 | Spring Boot 3.5.x（`jakarta.servlet`，Spring Framework 6.2） | ✅ | ✅ | ✅ | ✅ |
 | Spring Boot 4.2.x（Spring Framework 7.1，宿主需 JDK 17+） | ✅ | ✅ | ✅ | ✅ |
 
-Spring Boot 3 适配用纯 Spring 抽象（`NativeWebRequest` + `PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE` + `SCOPE_REQUEST`），不引入 jakarta 编译期依赖，同一份字节码兼容两套宿主。
-
 每行都有可复跑的验证命令（292 例全量；`boot3` / `boot4` profile 只切换依赖版本，不改产物）：
 
 | 宿主线 | 验证命令 |
@@ -218,6 +216,8 @@ Spring Boot 3 适配用纯 Spring 抽象（`NativeWebRequest` + `PATH_WITHIN_HAN
 | Spring Boot 2.7.18（默认基线） | `mvn -B clean test` |
 | Spring Boot 3.5.16 | `mvn -B clean test -P boot3` |
 | Spring Boot 4.2.0 | `mvn -B clean test -P boot4`（JDK 17+，profile 内置 JDK 守卫） |
+
+以上是库内用例。**宿主侧另做过端到端实测**（真实 Spring Boot 进程 + 心跳请求，非推演）：Spring Boot **2.7.18（JDK 17）、3.2.6、3.5.16、4.2.0（JDK 21）**，每条线都覆盖了自动配置发现、`beans` 容器通道、MVC 参数捕获与 WebFlux 参数捕获（内嵌 Tomcat / Netty 各自验证）。
 
 三条线共用同一份产物：本库字节码仍是 Java 8（`release 8`），运行期 JDK 版本由宿主决定，Boot 4 宿主需 JDK 17+。Boot 4 还把 `WebServerApplicationContext` 迁到了 `org.springframework.boot.web.server.context`（本库不使用它，接入方注意事项见「Spring Boot 集成」）。
 
