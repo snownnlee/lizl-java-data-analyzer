@@ -199,6 +199,7 @@ cn:
 - **产物资源**：`interceptor.inline-assets` 默认 `false`（样式/脚本/渲染引擎随产物同目录分发、多产物共用一份）；开启后单文件自包含，代价是 `PUML_HTML` 约 5 MB。
 - **无需收尾**：`server` Bean 销毁时会按相反顺序停止已挂载的通道与数据容器，不用手写 `close()`。
 - **完整模板**：jar 内 `analysis/spring/application-analysis.yaml`，可整段复制。
+- **Boot 4 宿主注意**：`WebServerApplicationContext` 及其实现类已迁到 `org.springframework.boot.web.server.*`（`spring-boot-web-server` 模块），例如 `…web.server.context.WebServerApplicationContext`、`…web.server.servlet.context.ServletWebServerApplicationContext`；旧包 `org.springframework.boot.web.context` 在 4.2.0 中已不存在。本库不使用它们；若你的启动辅助代码靠它取端口，需同步改包，或改从 `WebServer` Bean / `local.server.port` 取值。
 
 ### 支持矩阵
 
